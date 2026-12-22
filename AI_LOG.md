@@ -1,0 +1,1 @@
+Propuesta de estructura para la plantilla -	La aprobé con cambios: agregué un script de evaluación del chatbot y el endpoint de insights; simplifiqué el frontend (quité el gráfico de torta) para que sea viable en 2 horas
