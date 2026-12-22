@@ -3,10 +3,13 @@
 Para agregar una herramienta del caso: escribe la función en analytics.py, añade su
 declaración a TOOL_DECLARATIONS y su entrada en REGISTRY. Nada más.
 """
+import logging
 from typing import Any, Callable
 
 from . import analytics as A
 from .data_loader import get_df, get_schema
+
+log = logging.getLogger("uvicorn.error")
 
 # ---- piezas de schema reutilizables
 FILTER = {
@@ -131,6 +134,27 @@ TOOL_DECLARATIONS: list[dict] = [
             },
         },
     },
+    {
+        "name": "detect_drops",
+        "description": (
+            "Detecta CAÍDAS de disponibilidad: momentos con valor 0 o bajas > threshold_pct % frente a la "
+            "medición anterior. Devuelve total, por día, días con más caídas, la más larga, cada evento "
+            "(inicio, fin, duración, contexto) y los huecos sin datos durante el día. Contexto de cada caída: "
+            "'cierre_nocturno' (los datos se cortan cerca de medianoche), 'arranque' (primera lectura tras el "
+            "hueco nocturno) o 'intradia' (incidente real). Por defecto cuenta SOLO las intradía (las caídas "
+            "acordadas); usa context='todas' para ver también los eventos del corte nocturno. Explica el contexto."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "context": {"type": "string", "enum": A.DROP_CONTEXTS,
+                            "description": "Filtrar por contexto (default 'intradia')."},
+                "threshold_pct": {"type": "number", "description": "% de baja que cuenta como caída (default 50)."},
+                "filters": FILTERS,
+                "limit": {"type": "integer", "description": "Máx. eventos listados (default 20)."},
+            },
+        },
+    },
 ]
 
 
@@ -148,6 +172,7 @@ REGISTRY: dict[str, Callable[..., dict]] = {
     "compare": _with_df(A.compare),
     "describe_column": _with_df(A.describe_column),
     "correlation": _with_df(A.correlation),
+    "detect_drops": _with_df(A.detect_drops),
 }
 
 assert {d["name"] for d in TOOL_DECLARATIONS} == set(REGISTRY), "Declaraciones y registro desalineados"
@@ -165,5 +190,6 @@ def run_tool(name: str, args: dict[str, Any] | None) -> dict:
         return {"error": str(e)}
     except TypeError as e:
         return {"error": f"Argumentos inválidos para {name}: {e}"}
-    except Exception as e:  # noqa: BLE001 - el agente debe seguir vivo
-        return {"error": f"{type(e).__name__}: {e}"}
+    except Exception:  # noqa: BLE001 - el agente debe seguir vivo; el detalle va al log
+        log.exception("Error interno en herramienta %s args=%s", name, args)
+        return {"error": f"Error interno al ejecutar {name}. Prueba con otros argumentos."}

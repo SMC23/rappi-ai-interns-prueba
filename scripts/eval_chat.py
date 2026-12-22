@@ -25,35 +25,42 @@ import httpx  # noqa: E402
 from app import analytics as A  # noqa: E402
 from app.data_loader import get_df  # noqa: E402
 
-CANCEL = [{"column": "status", "op": "eq", "value": "Cancelado"}]
-MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
-          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+V = "visible_stores"
 
 
-def _top_rate_city(df):
-    r = A.rate_by(df, CANCEL, by=["city"], limit=1)["rows"][0]
-    return [r["city"], r["rate_pct"]]
+def _drops(df):
+    # decisión SPEC §5: caídas = intradía (hoy 0); la respuesta debe decir que no hubo
+    r = A.detect_drops(df)
+    assert r["total"] == 0, "actualizar este caso: ya hay caídas intradía"
+    return [("no hubo", "no se registraron", "no se detectaron", "ninguna", "0 caídas", "cero caídas")]
 
 
-def _top_discount_month(df):
-    peak = A.time_series(df, "order_date", "discount", "sum", "month")["peak"]
-    month_name = MONTHS[int(peak["period"][5:7]) - 1]
-    return [(peak["period"], month_name), peak["value"]]
+def _peak_hour(df):
+    r = A.group_by(df, ["hora"], V, "mean", limit=1)["rows"][0]
+    return [(f"{r['hora']}:00", f"{r['hora']} h", f"las {r['hora']}"), r["value"]]
 
 
-# ---------------------------------------------------------------- CASOS (editar para el caso real)
+def _min_day(df):
+    # se excluyen los días parciales (SPEC §5): el 11 de feb solo tiene datos hasta las 15:00
+    r = A.group_by(df, ["fecha"], V, "mean", sort="asc", limit=1,
+                   filters=[{"column": "tipo_dia", "op": "eq", "value": "completo"}])["rows"][0]
+    d = r["fecha"]  # 'YYYY-MM-DD'
+    day = str(int(d[8:10]))
+    return [(d, f"{day} de febrero", f"{day} feb", f"{d[8:10]}/02"), r["value"]]
+
+
+# ---------------------------------------------------------------- CASOS (preguntas de SPEC.md §4)
 CASES = [
-    ("¿Cuántos pedidos hay en total?",
-     lambda df: [A.aggregate(df, agg="count")["value"]]),
-    ("¿Cuál es el tiempo de entrega promedio en Bogotá?",
-     lambda df: [A.aggregate(df, "delivery_time_min", "mean",
-                             [{"column": "city", "op": "eq", "value": "Bogotá"}])["value"]]),
-    ("¿Qué ciudad tiene la mayor tasa de cancelación y cuál es esa tasa?",
-     _top_rate_city),
-    ("¿Cuál es la tasa de cancelación de los pedidos pagados en efectivo?",
-     lambda df: [A.rate_by(df, CANCEL, filters=[{"column": "payment_method", "op": "eq", "value": "Efectivo"}])["rate_pct"]]),
-    ("¿En qué mes se dio el mayor monto total de descuentos y cuánto sumó?",
-     _top_discount_month),
+    ("¿Cuántas tiendas visibles hay en promedio?",
+     lambda df: [A.aggregate(df, V, "mean")["value"]]),
+    ("¿Cuál fue el máximo de tiendas visibles registrado?",
+     lambda df: [A.aggregate(df, V, "max")["value"]]),
+    ("¿Hubo caídas de disponibilidad durante el día?",
+     _drops),
+    ("¿A qué hora del día hay más tiendas visibles en promedio?",
+     _peak_hour),
+    ("¿Qué día tuvo la menor disponibilidad promedio?",
+     _min_day),
 ]
 # Plantilla:
 #   ("¿Pregunta?", lambda df: [A.group_by(df, ["col"], "metrica", "sum", limit=1)["rows"][0]["col"]]),

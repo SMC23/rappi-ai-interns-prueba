@@ -4,11 +4,13 @@ import ModelTag from './ModelTag'
 import ToolCallBadges from './ToolCallBadge'
 import VerificationBadge from './VerificationBadge'
 
-// MAÑANA: cambiar por 3 preguntas del caso real.
+//cambiar por 3 preguntas del caso real.
+const MAX_CHARS = 500 // igual que MAX_MESSAGE_CHARS del backend
+
 const SUGGESTIONS = [
-  '¿Qué ciudad tiene el mayor tiempo de entrega promedio y cuánto más que Medellín?',
-  '¿Cuál es la tasa de cancelación por método de pago?',
-  '¿Cómo evolucionaron los descuentos mes a mes?',
+  '¿Cuántas caídas hubo y cuándo?',
+  '¿A qué hora hay más tiendas visibles?',
+  '¿Qué día tuvo la menor disponibilidad promedio?',
 ]
 
 export default function ChatPanel() {
@@ -23,7 +25,7 @@ export default function ChatPanel() {
 
   async function send(text) {
     const question = text.trim()
-    if (!question || loading) return
+    if (!question || question.length > MAX_CHARS || loading) return
     // Historial para Gemini: solo intercambios completos. Se excluyen los errores Y la
     // pregunta que los provocó (si no, quedarían dos turnos de usuario seguidos).
     const history = messages
@@ -99,9 +101,13 @@ export default function ChatPanel() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Escribe una pregunta sobre los datos…"
+          maxLength={MAX_CHARS}
           className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-orange-100"
           disabled={loading}
         />
+        {input.length > MAX_CHARS * 0.8 && (
+          <span className="tabular self-center text-[11px] text-stone-400">{input.length}/{MAX_CHARS}</span>
+        )}
         <button
           type="submit"
           disabled={loading || !input.trim()}

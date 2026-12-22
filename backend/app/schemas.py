@@ -1,17 +1,28 @@
 """Modelos Pydantic de request/response de la API."""
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+MAX_MESSAGE_CHARS = 500
 
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content: str
+    content: str = Field(max_length=6000)  # las respuestas del asistente pueden ser largas
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=2000)
+    message: str = Field(max_length=MAX_MESSAGE_CHARS)
     history: list[ChatMessage] = Field(default_factory=list, max_length=20)
+
+    @field_validator("message")
+    @classmethod
+    def not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("El mensaje está vacío.")
+        return v
 
 
 class ToolCall(BaseModel):

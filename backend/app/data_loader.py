@@ -1,6 +1,6 @@
 """Carga, limpieza y perfil del CSV. Un único DataFrame en memoria, cacheado.
 
-MAÑANA: ajustar `clean()` si el CSV trae formatos raros (moneda, fechas, columnas a renombrar).
+ajustar `clean()` si el CSV trae formatos raros (moneda, fechas, columnas a renombrar).
 """
 import re
 import unicodedata
@@ -53,9 +53,20 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
         elif (num := _try_numeric(df[col])) is not None and not col.endswith("id"):
             df[col] = num
     df = df.drop_duplicates().reset_index(drop=True)
-    # --- Limpieza específica del caso (mañana) -------------------------------
-    # df = df.rename(columns={...})
-    # df["mes"] = df["fecha"].dt.to_period("M").astype(str)
+    # --- Limpieza específica del caso: disponibilidad de tiendas ----------
+    if {"timestamp", "visible_stores"} <= set(df.columns):
+        df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+        df["visible_stores"] = pd.to_numeric(df["visible_stores"], errors="coerce")
+        df = (df.dropna(subset=["timestamp"]).drop_duplicates(subset=["timestamp"])
+                .sort_values("timestamp").reset_index(drop=True))
+        # columnas derivadas para que las herramientas genéricas agrupen por día y hora
+        df["fecha"] = df["timestamp"].dt.strftime("%Y-%m-%d")
+        df["hora"] = df["timestamp"].dt.hour
+        # día parcial: empieza después de las 07:00 o termina antes de las 23:00
+        # (un día normal va de 06:11 a 23:59). Ej.: 2026-02-11 solo llega hasta las 15:00.
+        span = df.groupby("fecha")["hora"].agg(["min", "max"])
+        parcial = span.index[(span["min"] > 7) | (span["max"] < 23)]
+        df["tipo_dia"] = df["fecha"].isin(parcial).map({True: "parcial", False: "completo"}).astype("string")
     return df
 
 
@@ -85,6 +96,8 @@ def column_kind(s: pd.Series) -> str:
 
 
 def is_id_like(name: str, s: pd.Series) -> bool:
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return False
     return bool(re.search(r"(^|_)(id|uuid|codigo|code)($|_)", name)) or (
         s.nunique(dropna=True) == len(s) and not pd.api.types.is_float_dtype(s)
     )

@@ -78,10 +78,12 @@ def main():
             {"column": cat, "op": "eq", "value": str(val).upper()}]}))
     if date:
         check("tool time_series", tool_ok("time_series", {"date_column": date, "agg": "count", "freq": "month"}))
+    if num and date:
+        check("tool detect_drops", tool_ok("detect_drops", {"value_column": num, "time_column": date}))
     if num2 and num2 != num:
         check("tool correlation entre columnas", tool_ok("correlation", {"columns": [num, num2]}))
     tested = {"get_schema", "aggregate", "describe_column", "top_n", "correlation", "group_by",
-              "rate_by", "compare", "time_series"}
+              "rate_by", "compare", "time_series", "detect_drops"}
     check("todas las herramientas registradas fueron probadas",
           lambda: (set(REGISTRY) <= tested, f"sin probar: {set(REGISTRY) - tested}" if set(REGISTRY) - tested else ""))
 

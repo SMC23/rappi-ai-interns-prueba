@@ -15,7 +15,7 @@ from .data_loader import column_kind, is_id_like
 
 AGGS = ["count", "sum", "mean", "median", "min", "max", "nunique"]
 OPS = ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "is_null", "not_null"]
-FREQS = {"day": "D", "week": "W-MON", "month": "MS", "quarter": "QS", "year": "YS"}
+FREQS = {"hour": "h", "day": "D", "week": "W-MON", "month": "MS", "quarter": "QS", "year": "YS"}
 MAX_ROWS = 50
 
 
@@ -242,7 +242,7 @@ def time_series(df, date_column, metric=None, agg="count", freq="month", filters
     s = r.size() if (agg == "count" and not metric) else r[metric].agg(agg)
     s = s.rename("value")
     out = s.reset_index().rename(columns={date_column: "period"})
-    fmt = {"day": "%Y-%m-%d", "week": "%Y-%m-%d", "month": "%Y-%m", "quarter": "%Y-%m", "year": "%Y"}[freq]
+    fmt = {"hour": "%Y-%m-%d %H:00", "day": "%Y-%m-%d", "week": "%Y-%m-%d", "month": "%Y-%m", "quarter": "%Y-%m", "year": "%Y"}[freq]
     out["period"] = out["period"].dt.strftime(fmt)
     first, last = (s.iloc[0], s.iloc[-1]) if len(s) else (None, None)
     change = (last - first) / first * 100 if first not in (None, 0) and not pd.isna(first) else None
@@ -319,17 +319,191 @@ def correlation(df, columns=None, target=None, filters=None) -> dict:
     return to_jsonable({"pairs": pairs[:MAX_ROWS], "rows_used": len(d)})
 
 
+# ---------------------------------------------------------------- caídas (caso disponibilidad)
+GAP_S = 60            # lecturas separadas por más de esto no se comparan entre sí
+NIGHT_GAP_S = 3 * 3600  # hueco largo = sin monitoreo nocturno (~00:06 a 06:11)
+DROP_CONTEXTS = ["todas", "intradia", "cierre_nocturno", "arranque"]
+
+
+def _fmt_dur(sec: float) -> str:
+    sec = int(round(sec))
+    h, r = divmod(sec, 3600)
+    m, s_ = divmod(r, 60)
+    return (f"{h} h " if h else "") + (f"{m} min " if (m or h) else "") + f"{s_} s"
+
+
+def detect_drops(df, value_column="visible_stores", time_column="timestamp", threshold_pct=50,
+                 context="intradia", filters=None, limit=20) -> dict:
+    """Caídas según SPEC: valor = 0 o baja > threshold_pct % frente a la medición anterior.
+
+    - Solo se comparan lecturas consecutivas (<= 60 s); tras un hueco no hay "medición anterior".
+    - La caída dura hasta que el valor vuelve a >= (1 - threshold) x valor previo (o > 0 si no hay previo).
+    - contexto: 'cierre_nocturno' (los datos se cortan después), 'arranque' (primera lectura tras
+      el hueco nocturno) o 'intradia' (el resto: candidatas a incidente real).
+    - Decisión (SPEC §5): por defecto solo se cuentan como CAÍDAS las 'intradia'; cierre y arranque
+      son contexto del corte nocturno de datos, no incidentes.
+    """
+    check_column(df, value_column, ("numeric",))
+    check_column(df, time_column, ("datetime",))
+    if context not in DROP_CONTEXTS:
+        raise AnalyticsError(f"context '{context}' no válido. Usa uno de {DROP_CONTEXTS}.")
+    if not 0 < float(threshold_pct) < 100:
+        raise AnalyticsError("threshold_pct debe estar entre 0 y 100.")
+    d = apply_filters(df, filters).dropna(subset=[time_column, value_column]).sort_values(time_column)
+    t = d[time_column].to_numpy()
+    v = d[value_column].to_numpy(dtype=float)
+    n = len(v)
+    if n == 0:
+        return {"total": 0, "eventos": [], "huecos_sin_datos": []}
+    gap_before = np.r_[np.inf, (np.diff(t) / np.timedelta64(1, "s")).astype(float)]
+    factor = 1 - float(threshold_pct) / 100
+
+    events, i = [], 0
+    while i < n:
+        consec = gap_before[i] <= GAP_S
+        prev = v[i - 1] if i > 0 else np.nan
+        if not (v[i] == 0 or (consec and prev > 0 and v[i] < factor * prev)):
+            i += 1
+            continue
+        baseline = prev if (consec and prev > 0) else None
+        j = i
+        while (j + 1 < n and gap_before[j + 1] <= GAP_S
+               and (v[j + 1] == 0 or (baseline is not None and v[j + 1] < factor * baseline))):
+            j += 1
+        recovered = j + 1 < n and gap_before[j + 1] <= GAP_S
+        end = t[j + 1] if recovered else t[j]
+        gap_after = gap_before[j + 1] if j + 1 < n else np.inf
+        if gap_before[i] > NIGHT_GAP_S:
+            ctx = "arranque"
+        elif not recovered and gap_after > NIGHT_GAP_S:
+            ctx = "cierre_nocturno"
+        else:
+            ctx = "intradia"
+        dur = (end - t[i]) / np.timedelta64(1, "s")
+        events.append({
+            "inicio": pd.Timestamp(t[i]).strftime("%Y-%m-%d %H:%M:%S"),
+            "fin": pd.Timestamp(end).strftime("%Y-%m-%d %H:%M:%S"),
+            "duracion_s": float(dur), "duracion": _fmt_dur(dur),
+            "valor_antes": baseline, "valor_minimo": float(v[i:j + 1].min()),
+            "recuperada": bool(recovered), "contexto": ctx,
+            "fecha": pd.Timestamp(t[i]).strftime("%Y-%m-%d"),
+        })
+        i = j + 1
+
+    por_contexto = {c: sum(e["contexto"] == c for e in events) for c in DROP_CONTEXTS[1:]}
+    sel = events if context == "todas" else [e for e in events if e["contexto"] == context]
+    por_dia = pd.Series([e["fecha"] for e in sel]).value_counts().sort_index() if sel else pd.Series(dtype=int)
+    top = int(por_dia.max()) if len(por_dia) else 0
+    gaps = [
+        {"desde": pd.Timestamp(t[k - 1]).strftime("%Y-%m-%d %H:%M:%S"),
+         "hasta": pd.Timestamp(t[k]).strftime("%Y-%m-%d %H:%M:%S"),
+         "duracion_s": float(gap_before[k]), "duracion": _fmt_dur(gap_before[k])}
+        for k in range(1, n) if GAP_S < gap_before[k] <= NIGHT_GAP_S
+    ]
+    longest = max(sel, key=lambda e: e["duracion_s"]) if sel else None
+    return to_jsonable({
+        "regla": f"valor = 0 o baja > {threshold_pct}% vs. la medición anterior (lecturas consecutivas)",
+        "context": context,
+        "total": len(sel),
+        "por_contexto": por_contexto,
+        "por_dia": por_dia.to_dict(),
+        "dias_con_mas_caidas": [k for k, c in por_dia.items() if c == top] if top else [],
+        "max_caidas_en_un_dia": top,
+        "duracion_total": _fmt_dur(sum(e["duracion_s"] for e in sel)),
+        "caida_mas_larga": longest,
+        "eventos": sel[: min(int(limit), MAX_ROWS)],
+        "huecos_sin_datos_intradia": {
+            "total": len(gaps),
+            "hueco_mas_largo": max(gaps, key=lambda g: g["duracion_s"]) if gaps else None,
+            "huecos": gaps[:MAX_ROWS],
+        },
+    })
+
+
 # ---------------------------------------------------------------- dashboard
-# MAÑANA: rellenar case_kpis / case_charts con lo que pida el caso.
+#  rellenar case_kpis / case_charts con lo que pida el caso.
 # Si devuelven None se usa el modo automático (sirve para cualquier CSV).
 
 
+def _is_availability_case(df) -> bool:
+    return {"timestamp", "visible_stores"} <= set(df.columns)
+
+
 def case_kpis(df: pd.DataFrame) -> list[dict] | None:
-    return None
+    if not _is_availability_case(df):
+        return None
+    v = "visible_stores"
+    drops = detect_drops(df)  # intradía (decisión SPEC §5)
+    gaps = drops["huecos_sin_datos_intradia"]
+    g = gaps["hueco_mas_largo"]
+    meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+    gd = pd.Timestamp(g["desde"]) if g else None
+    g_note = f"mayor: {g['duracion']} el {gd.day} {meses[gd.month - 1]} {gd:%H:%M}" if g else "sin huecos"
+    dias = drops["dias_con_mas_caidas"]
+    return to_jsonable([
+        {"label": "Tiendas visibles (promedio)", "value": aggregate(df, v, "mean")["value"], "format": "number"},
+        {"label": "Tiendas visibles (máximo)", "value": aggregate(df, v, "max")["value"], "format": "number"},
+        {"label": "Tiendas visibles (mínimo)", "value": aggregate(df, v, "min")["value"], "format": "number"},
+        {"label": "Caídas intradía", "value": drops["total"], "format": "number",
+         "note": f"{drops['por_contexto']['cierre_nocturno'] + drops['por_contexto']['arranque']} eventos del corte nocturno (contexto)"},
+        {"label": "Huecos de monitoreo intradía", "value": gaps["total"], "format": "number", "note": g_note},
+        {"label": "Día con más caídas", "value": ", ".join(dias) if dias else "Ninguno", "format": "text",
+         "note": "solo caídas intradía"},
+    ])
+
+
+def _partial_days(df) -> list[str]:
+    return sorted(df.loc[df["tipo_dia"] == "parcial", "fecha"].unique()) if "tipo_dia" in df else []
+
+
+def case_notes(df: pd.DataFrame) -> str | None:
+    """Notas del caso que se añaden al prompt de sistema (contexto, no cifras)."""
+    if not _is_availability_case(df):
+        return None
+    partial = _partial_days(df)
+    lines = [
+        "- CAÍDAS: usa detect_drops. Por defecto cuenta solo caídas 'intradia' (las reales). Los eventos "
+        "'cierre_nocturno' y 'arranque' son ceros/bajas del corte nocturno de datos (~00:06 a 06:11): "
+        "menciónalos como contexto, no como caídas. Menciona también los huecos de monitoreo intradía.",
+    ]
+    if partial:
+        lines.append(
+            f"- DÍAS PARCIALES: {', '.join(partial)} tiene datos incompletos (columna tipo_dia = 'parcial'). "
+            "Para comparar días (mayor/menor disponibilidad promedio, etc.) usa el filtro "
+            "tipo_dia eq 'completo' y aclara en la respuesta que el día parcial se excluyó y por qué. "
+            "Si preguntan por ese día, aclara que es parcial."
+        )
+    return "\n".join(lines)
 
 
 def case_charts(df: pd.DataFrame) -> list[dict] | None:
-    return None
+    if not _is_availability_case(df):
+        return None
+    v = "visible_stores"
+    partial = set(_partial_days(df))
+    label = lambda d: f"{d} (parcial)" if d in partial else d  # noqa: E731
+    hourly = df.set_index("timestamp")[v].resample("h").mean()
+    by_day = df.groupby("fecha")[v].mean()
+    by_hour = df.groupby("hora")[v].mean().reindex(range(24))  # 1-5 h: sin datos -> hueco
+    events = detect_drops(df, context="todas", limit=MAX_ROWS)
+    n_intra = events["por_contexto"]["intradia"]
+    partial_note = f" · {', '.join(sorted(partial))} parcial" if partial else ""
+    return to_jsonable([
+        {"id": "hourly", "title": f"Tiendas visibles promedio por hora{partial_note}", "type": "line", "wide": True,
+         "x_key": "periodo", "series": [{"key": "value", "label": "Tiendas visibles"}],
+         "data": [{"periodo": k.strftime("%m-%d %H:00"), "value": x} for k, x in hourly.items()]},
+        {"id": "by_day", "title": "Promedio de tiendas visibles por día", "type": "bar",
+         "x_key": "fecha", "series": [{"key": "value", "label": "Promedio"}],
+         "data": [{"fecha": label(k), "value": x} for k, x in by_day.items()]},
+        {"id": "by_hour", "title": "Patrón promedio por hora del día (0–23)", "type": "line",
+         "x_key": "hora", "series": [{"key": "value", "label": "Promedio"}],
+         "data": [{"hora": int(k), "value": x} for k, x in by_hour.items()]},
+        {"id": "drops", "type": "table", "wide": True,
+         "title": f"Bajas a 0 o > 50 %: {events['total']} eventos · {n_intra} caídas intradía "
+                  "(el resto es contexto del corte nocturno)",
+         "columns": ["inicio", "fin", "duracion", "contexto", "valor_antes", "valor_minimo"],
+         "data": events["eventos"]},
+    ])
 
 
 def _roles(df):

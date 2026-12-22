@@ -1,6 +1,6 @@
 import { formatValue } from '../api'
 
-export default function KpiCard({ label, value, format }) {
+export default function KpiCard({ label, value, format, note }) {
   const exact = typeof value === 'number' ? value.toLocaleString('es-CO') : undefined
   return (
     <div className="rounded-xl border border-stone-200 bg-white px-4 py-3">
@@ -11,6 +11,7 @@ export default function KpiCard({ label, value, format }) {
       >
         {formatValue(value, format)}
       </div>
+      {note && <div className="mt-0.5 text-[11px] leading-tight text-stone-400">{note}</div>}
     </div>
   )
 }

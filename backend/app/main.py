@@ -1,12 +1,18 @@
 """App FastAPI. Ejecutar desde backend/:  uvicorn app.main:app --reload"""
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from . import config
 from .data_loader import get_df
 from .routers import chat, data
+from .schemas import MAX_MESSAGE_CHARS
+
+log = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -24,6 +30,25 @@ app.add_middleware(
 )
 app.include_router(data.router)
 app.include_router(chat.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_req: Request, exc: RequestValidationError):
+    """Entrada inválida: mensaje claro en español, sin el detalle interno de Pydantic."""
+    log.info("Validación fallida: %s", exc.errors())
+    fields = {str(e["loc"][-1]) for e in exc.errors()}
+    if "message" in fields:
+        msg = f"El mensaje no puede estar vacío ni superar {MAX_MESSAGE_CHARS} caracteres."
+    else:
+        msg = "La solicitud no es válida."
+    return JSONResponse(status_code=422, content={"detail": msg})
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(req: Request, exc: Exception):
+    """Cualquier error no previsto: traza completa al log, mensaje genérico al usuario."""
+    log.exception("Error no controlado en %s %s", req.method, req.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Error interno del servidor. Intenta de nuevo."})
 
 
 @app.get("/api/health")

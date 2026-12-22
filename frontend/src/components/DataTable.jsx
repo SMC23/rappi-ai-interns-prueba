@@ -20,7 +20,7 @@ export default function DataTable({ columns, rows }) {
                 const isNum = typeof v === 'number'
                 return (
                   <td key={c} className={`whitespace-nowrap px-3 py-1.5 ${isNum ? 'tabular text-right' : ''}`}>
-                    {isNum ? formatValue(v) : typeof v === 'string' ? v.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):00$/, '$1 $2') : (v ?? '—')}
+                    {isNum ? formatValue(v) : typeof v === 'string' ? v.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)$/, '$1 $2').replace(/(\d{2}:\d{2}):00$/, '$1') : (v ?? '—')}
                   </td>
                 )
               })}

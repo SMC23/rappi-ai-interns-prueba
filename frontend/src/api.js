@@ -11,13 +11,13 @@ async function request(path, options = {}) {
     throw new Error('No se pudo conectar con el backend. ¿Está corriendo en http://localhost:8000?')
   }
   if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`
+    let detail = 'Ocurrió un error inesperado. Intenta de nuevo.'
     try {
       const body = await res.json()
-      if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+      // solo se muestra texto pensado para el usuario; nunca estructuras internas
+      if (typeof body?.detail === 'string') detail = body.detail
     } catch { /* respuesta sin JSON */ }
-    // 503: el backend ya manda un mensaje pensado para el usuario (saturado / falta la clave)
-    if (res.status === 500) detail = 'Error interno del backend (revisa la consola de uvicorn).'
+    // el backend ya manda mensajes pensados para el usuario (sin detalles internos)
     const err = new Error(detail)
     err.status = res.status
     throw err
