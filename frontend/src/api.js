@@ -16,10 +16,11 @@ async function request(path, options = {}) {
       const body = await res.json()
       if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
     } catch { /* respuesta sin JSON */ }
-    if (res.status === 503) detail = `Servicio de IA no disponible: ${detail}`
-    if (res.status === 502) detail = `Falló la llamada a Gemini: ${detail}`
-    if (res.status === 500 && detail.includes('500')) detail = 'Error interno del backend (revisa la consola de uvicorn).'
-    throw new Error(detail)
+    // 503: el backend ya manda un mensaje pensado para el usuario (saturado / falta la clave)
+    if (res.status === 500) detail = 'Error interno del backend (revisa la consola de uvicorn).'
+    const err = new Error(detail)
+    err.status = res.status
+    throw err
   }
   return res.json()
 }

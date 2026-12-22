@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
+import ModelTag from './ModelTag'
 import ToolCallBadges from './ToolCallBadge'
 import VerificationBadge from './VerificationBadge'
 
@@ -49,7 +50,10 @@ export default function InsightsPanel() {
             </div>
           )}
           <div className="space-y-2 border-t border-stone-100 pt-3">
-            <VerificationBadge verification={data.verification} />
+            <div className="flex flex-wrap items-center gap-2">
+              <VerificationBadge verification={data.verification} />
+              <ModelTag model={data.model} fallback={data.fallback_used} />
+            </div>
             <ToolCallBadges calls={data.tool_calls} />
           </div>
         </div>

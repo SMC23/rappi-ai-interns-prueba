@@ -5,15 +5,23 @@ resultado. Cada llamada queda registrada en `tool_calls`. Al final, `verify_numb
 comprueba que toda cifra de la respuesta provenga de algún resultado de herramienta.
 """
 import json
+import logging
 import re
+import time
 from functools import lru_cache
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from . import config
 from .data_loader import get_schema
 from .tools import TOOL_DECLARATIONS, run_tool
+
+log = logging.getLogger("uvicorn.error")  # aparece en la consola de uvicorn
+
+RETRYABLE_CODES = {429, 503}  # límite de uso / modelo saturado
+BACKOFF_SECONDS = (1, 2, 4)  # 3 reintentos con espera creciente
+SATURATED_MSG = "El servicio de IA está saturado en este momento. Intenta de nuevo en unos segundos."
 
 
 class AgentError(RuntimeError):
@@ -91,15 +99,45 @@ def _config(allow_tools: bool = True) -> types.GenerateContentConfig:
     )
 
 
-def _generate(contents, allow_tools=True):
-    try:
-        return _client().models.generate_content(
-            model=config.GEMINI_MODEL, contents=contents, config=_config(allow_tools)
-        )
-    except AgentError:
-        raise
-    except Exception as e:  # noqa: BLE001
-        raise AgentError(f"Error llamando a Gemini ({config.GEMINI_MODEL}): {e}") from e
+def _generate(contents, state: dict, allow_tools=True):
+    """Llama a Gemini con reintentos (429/503) y modelo de respaldo.
+
+    `state["model"]` es el modelo en uso durante la petición: si se pasa al respaldo,
+    los pasos siguientes del mismo bucle van directo al respaldo (no se repiten esperas).
+    """
+    cfg = _config(allow_tools)
+    models = [state["model"]]
+    if config.GEMINI_FALLBACK_MODEL and config.GEMINI_FALLBACK_MODEL != state["model"]:
+        models.append(config.GEMINI_FALLBACK_MODEL)
+
+    for model in models:
+        for attempt in range(len(BACKOFF_SECONDS) + 1):
+            try:
+                resp = _client().models.generate_content(model=model, contents=contents, config=cfg)
+            except errors.APIError as e:
+                if e.code == 404:  # modelo no disponible para esta clave: pasar al siguiente
+                    log.warning("Gemini %s -> 404 (modelo no disponible)", model)
+                    break
+                if e.code not in RETRYABLE_CODES:
+                    raise AgentError(f"Gemini ({model}) respondió {e.code} {e.status}: {e.message}") from e
+                if attempt < len(BACKOFF_SECONDS):
+                    wait = BACKOFF_SECONDS[attempt]
+                    log.warning("Gemini %s -> %s %s; reintento %d/%d en %ss",
+                                model, e.code, e.status, attempt + 1, len(BACKOFF_SECONDS), wait)
+                    time.sleep(wait)
+                else:
+                    log.warning("Gemini %s -> %s tras %d reintentos", model, e.code, len(BACKOFF_SECONDS))
+            except AgentError:
+                raise
+            except Exception as e:  # noqa: BLE001 - red, timeouts, respuestas raras
+                raise AgentError(f"Error llamando a Gemini ({model}): {e}") from e
+            else:
+                if model != state["model"]:
+                    log.warning("Usando modelo de respaldo: %s", model)
+                state["model"] = model
+                return resp
+    log.error("Gemini no disponible con ningún modelo: %s", models)
+    raise AgentError(SATURATED_MSG, status=503)
 
 
 def _plain(obj):
@@ -115,9 +153,10 @@ def run_agent(question: str, history: list[dict] | None = None, max_steps: int |
     ]
     contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
     tool_calls: list[dict] = []
+    state = {"model": config.GEMINI_MODEL}
 
     for _ in range(max_steps):
-        resp = _generate(contents)
+        resp = _generate(contents, state)
         calls = resp.function_calls or []
         if not calls:
             answer = (resp.text or "").strip()
@@ -134,7 +173,7 @@ def run_agent(question: str, history: list[dict] | None = None, max_steps: int |
         # Se agotaron los pasos: pedir respuesta final sin más herramientas.
         contents.append(types.Content(role="user", parts=[types.Part(
             text="Responde ahora con la información obtenida, sin llamar más herramientas.")]))
-        answer = (_generate(contents, allow_tools=False).text or "").strip()
+        answer = (_generate(contents, state, allow_tools=False).text or "").strip()
 
     if not answer:
         answer = "No pude generar una respuesta."
@@ -142,7 +181,8 @@ def run_agent(question: str, history: list[dict] | None = None, max_steps: int |
         "answer": answer,
         "tool_calls": tool_calls,
         "verification": verify_numbers(answer, tool_calls, extra_text=question),
-        "model": config.GEMINI_MODEL,
+        "model": state["model"],
+        "fallback_used": state["model"] != config.GEMINI_MODEL,
     }
 
 
@@ -185,6 +225,7 @@ def generate_insights() -> dict:
         "verification": verify_numbers(text, res["tool_calls"]),
         "raw": None if ok else res["answer"],
         "model": res["model"],
+        "fallback_used": res["fallback_used"],
     }
 
 

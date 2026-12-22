@@ -32,7 +32,8 @@ class ChatResponse(BaseModel):
     answer: str
     tool_calls: list[ToolCall]
     verification: Verification
-    model: str
+    model: str  # modelo que respondió realmente
+    fallback_used: bool = False
 
 
 class InsightItem(BaseModel):
@@ -46,4 +47,5 @@ class InsightsResponse(BaseModel):
     tool_calls: list[ToolCall]
     verification: Verification
     raw: str | None = None  # texto crudo si el modelo no devolvió JSON válido
-    model: str
+    model: str  # modelo que respondió realmente
+    fallback_used: bool = False

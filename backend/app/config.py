@@ -9,6 +9,7 @@ load_dotenv(BACKEND_DIR / ".env")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash").strip()  # vacío = sin respaldo
 
 _csv = os.getenv("CSV_PATH", "data/sample.csv").strip()
 CSV_PATH = Path(_csv) if Path(_csv).is_absolute() else BACKEND_DIR / _csv

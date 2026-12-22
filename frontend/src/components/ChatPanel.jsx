@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import ModelTag from './ModelTag'
 import ToolCallBadges from './ToolCallBadge'
 import VerificationBadge from './VerificationBadge'
 
@@ -23,20 +24,27 @@ export default function ChatPanel() {
   async function send(text) {
     const question = text.trim()
     if (!question || loading) return
+    // Historial para Gemini: solo intercambios completos. Se excluyen los errores Y la
+    // pregunta que los provocó (si no, quedarían dos turnos de usuario seguidos).
     const history = messages
-      .filter((m) => !m.error)
+      .filter((m) => !m.error && !m.failed)
       .slice(-10)
       .map(({ role, content }) => ({ role, content }))
-    setMessages((m) => [...m, { role: 'user', content: question }])
+    const id = Date.now()
+    setMessages((m) => [...m, { id, role: 'user', content: question }])
     setInput('')
     setLoading(true)
     try {
       const res = await api.chat(question, history)
       setMessages((m) => [...m, {
         role: 'assistant', content: res.answer, tool_calls: res.tool_calls, verification: res.verification,
+        model: res.model, fallback_used: res.fallback_used,
       }])
     } catch (e) {
-      setMessages((m) => [...m, { role: 'assistant', content: e.message, error: true }])
+      setMessages((m) => [
+        ...m.map((x) => (x.id === id ? { ...x, failed: true } : x)),
+        { role: 'assistant', content: e.message, error: true, retry: question },
+      ])
     } finally {
       setLoading(false)
     }
@@ -72,7 +80,7 @@ export default function ChatPanel() {
           </div>
         )}
 
-        {messages.map((m, i) => <Message key={i} msg={m} />)}
+        {messages.map((m, i) => <Message key={i} msg={m} onRetry={loading ? null : send} />)}
 
         {loading && (
           <div className="flex items-center gap-2 text-sm text-stone-500">
@@ -106,18 +114,28 @@ export default function ChatPanel() {
   )
 }
 
-function Message({ msg }) {
+function Message({ msg, onRetry }) {
   if (msg.role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-stone-900 px-3 py-2 text-sm text-white">{msg.content}</div>
+        <div className={`max-w-[85%] rounded-2xl rounded-br-sm px-3 py-2 text-sm text-white ${msg.failed ? 'bg-stone-400' : 'bg-stone-900'}`}>
+          {msg.content}
+        </div>
       </div>
     )
   }
   if (msg.error) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-        <span className="font-medium">Error:</span> {msg.content}
+      <div className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <span>{msg.content}</span>
+        {msg.retry && onRetry && (
+          <button
+            onClick={() => onRetry(msg.retry)}
+            className="shrink-0 rounded-md bg-white px-2 py-0.5 text-xs font-medium ring-1 ring-red-200 hover:bg-red-100"
+          >
+            Reintentar
+          </button>
+        )}
       </div>
     )
   }
@@ -126,7 +144,10 @@ function Message({ msg }) {
       <div className="max-w-[95%] rounded-2xl rounded-bl-sm bg-stone-100 px-3 py-2 text-sm text-stone-800">
         <SimpleMarkdown text={msg.content} />
       </div>
-      <VerificationBadge verification={msg.verification} />
+      <div className="flex flex-wrap items-center gap-2">
+        <VerificationBadge verification={msg.verification} />
+        <ModelTag model={msg.model} fallback={msg.fallback_used} />
+      </div>
       <ToolCallBadges calls={msg.tool_calls} />
     </div>
   )
