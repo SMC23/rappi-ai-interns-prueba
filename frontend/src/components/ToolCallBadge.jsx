@@ -1,40 +1,35 @@
 import { useState } from 'react'
 
-// Fila de insignias (una por herramienta usada). Clic → despliega args + resultado crudo.
+// Sellos de herramientas usadas en una respuesta. Clic: argumentos y resultado crudo de pandas.
 export default function ToolCallBadges({ calls }) {
   const [open, setOpen] = useState(null)
-  if (!calls?.length) {
-    return <p className="text-[11px] text-stone-400">Sin herramientas: esta respuesta no usa datos.</p>
-  }
+  if (!calls?.length) return null
   return (
     <div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-ink-2">Calculado con</span>
         {calls.map((c, i) => (
           <button
             key={i}
             onClick={() => setOpen(open === i ? null : i)}
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] transition
-              ${c.ok
-                ? 'border-orange-200 bg-accent-soft text-accent-dark hover:border-accent'
-                : 'border-red-200 bg-red-50 text-red-700 hover:border-red-400'}
-              ${open === i ? 'ring-2 ring-orange-200' : ''}`}
-            title={c.ok ? 'Ver argumentos y resultado' : 'La herramienta devolvió un error (el modelo reintentó)'}
+            aria-expanded={open === i}
+            className={`rounded-sm border px-1.5 py-0.5 tabular text-[11px] ${
+              c.ok
+                ? 'border-accent/40 text-accent-dark hover:bg-accent-soft'
+                : 'border-bad/40 text-bad hover:bg-red-50'
+            } ${open === i ? 'bg-accent-soft' : ''}`}
+            title={c.ok ? 'Ver argumentos y resultado' : 'Esta llamada falló y el asistente la corrigió'}
           >
-            <span aria-hidden>{c.ok ? '⚙' : '✕'}</span>
-            {i + 1}. {c.name}
+            {c.name}{c.ok ? '' : ' (falló)'}
           </button>
         ))}
       </div>
-      {open !== null && calls[open] && <ToolCallDetail call={calls[open]} />}
-    </div>
-  )
-}
-
-function ToolCallDetail({ call }) {
-  return (
-    <div className="mt-2 space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-2 text-[11px]">
-      <JsonBlock label="Argumentos" value={call.args} />
-      <JsonBlock label={call.ok ? 'Resultado (pandas)' : 'Error'} value={call.result} />
+      {open !== null && calls[open] && (
+        <div className="mt-2 space-y-2 border-l-2 border-rule pl-3 text-[11px]">
+          <JsonBlock label="Lo que pidió el asistente" value={calls[open].args} />
+          <JsonBlock label={calls[open].ok ? 'Lo que calculó pandas' : 'Error devuelto'} value={calls[open].result} />
+        </div>
+      )}
     </div>
   )
 }
@@ -42,8 +37,8 @@ function ToolCallDetail({ call }) {
 function JsonBlock({ label, value }) {
   return (
     <div>
-      <div className="mb-0.5 font-semibold text-stone-500">{label}</div>
-      <pre className="max-h-56 overflow-auto rounded bg-white p-2 font-mono leading-snug text-stone-700">
+      <div className="mb-0.5 font-medium text-ink-2">{label}</div>
+      <pre className="max-h-56 overflow-auto bg-paper p-2 tabular leading-snug text-ink">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>

@@ -1,13 +1,35 @@
 @import "tailwindcss";
 
+/* Bitácora de turno: papel frío, tinta azul noche, índigo solo para datos y acciones. */
 @theme {
-  --color-accent: #ea580c;        /* naranja: marcas de gráficos y acciones */
-  --color-accent-soft: #fff1e8;
-  --color-accent-dark: #c2410c;
-  --color-grid: #e7e7e7;
-  --color-axis: #c2c2c2;
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --color-paper: #eef1f4;
+  --color-surface: #ffffff;
+  --color-ink: #121a2b;
+  --color-ink-2: #566074;
+  --color-rule: #d3d9e1;
+  --color-accent: #4338ca;
+  --color-accent-dark: #2a2380;
+  --color-accent-soft: #e6e8fa;
+  --color-ok: #17703f;
+  --color-warn: #9a5b00;
+  --color-bad: #b42318;
+
+  --font-sans: "Rubik", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Rubik", ui-sans-serif, system-ui, sans-serif;
 }
 
-/* números alineados en tablas y KPIs */
+.display { font-family: var(--font-display); }
 .tabular { font-variant-numeric: tabular-nums; }
+
+/* Foco visible y consistente en todo */
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 2px; }
+
+/* Noche sin datos: rayado diagonal (no depende solo del color) */
+.no-data {
+  background-color: var(--color-ink);
+  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.16) 0 1.5px, transparent 1.5px 5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

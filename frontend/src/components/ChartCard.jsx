@@ -2,13 +2,13 @@ import BarChartView from './BarChartView'
 import DataTable from './DataTable'
 import LineChartView from './LineChartView'
 
-// Envoltorio común: título + vista según spec.type ('bar' | 'line' | 'table').
-// spec.wide = ocupa las dos columnas del grid.
+// Sección de gráfico o tabla, sin caja: título + vista según spec.type ('bar' | 'line' | 'table').
 export default function ChartCard({ spec }) {
+  const title = spec.title.replaceAll(' · ', ', ')
   const empty = !spec.data?.length
   let body
   if (empty) {
-    body = <p className="py-10 text-center text-sm text-stone-400">Sin datos para este gráfico</p>
+    body = <p className="py-8 text-sm text-ink-2">No hay datos para mostrar aquí.</p>
   } else if (spec.type === 'table') {
     body = (
       <div className="max-h-80 overflow-y-auto">
@@ -20,8 +20,8 @@ export default function ChartCard({ spec }) {
     body = <View spec={spec} />
   }
   return (
-    <section className={`rounded-xl border border-stone-200 bg-white p-4 ${spec.wide ? 'xl:col-span-2' : ''}`}>
-      <h3 className="mb-3 text-sm font-semibold text-stone-800">{spec.title}</h3>
+    <section className="min-w-0">
+      <h2 className={`mb-3 font-semibold text-ink ${spec.type === 'table' ? 'display text-xl' : 'text-[15px]'}`}>{title}</h2>
       {body}
     </section>
   )

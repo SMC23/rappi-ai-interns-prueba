@@ -18,39 +18,39 @@ export default function InsightsPanel() {
 
   const { loading, error, data } = state
   return (
-    <section className="rounded-xl border border-stone-200 bg-white p-4">
-      <div className="flex items-center justify-between gap-3">
+    <section aria-labelledby="hallazgos" className="border-t border-rule pt-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-stone-800">Insights automáticos</h2>
-          <p className="text-xs text-stone-500">3 hallazgos con cifras y 2 acciones, calculados por herramientas.</p>
+          <h2 id="hallazgos" className="display text-xl font-semibold text-ink">Hallazgos del agente</h2>
+          <p className="mt-1 text-sm text-ink-2">El asistente recorre los datos y te deja 3 hallazgos con cifras y 2 acciones.</p>
         </div>
         <button
           onClick={generate}
           disabled={loading}
-          className="shrink-0 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:bg-accent-dark disabled:opacity-60"
+          className="shrink-0 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-dark disabled:opacity-50"
         >
-          {loading ? 'Analizando…' : data ? 'Regenerar' : 'Generar insights'}
+          {loading ? 'Analizando…' : data ? 'Generar de nuevo' : 'Generar insights'}
         </button>
       </div>
 
-      {loading && <p className="mt-4 animate-pulse text-sm text-stone-500">El agente está explorando los datos (puede tardar 10-30 s)…</p>}
-      {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {loading && <p className="mt-4 tabular text-xs text-ink-2 motion-safe:animate-pulse">Explorando los datos, puede tardar de 10 a 30 s…</p>}
+      {error && <p role="alert" className="mt-4 border-l-2 border-bad pl-3 text-sm text-ink">{error}</p>}
 
       {data && (
-        <div className="mt-4 space-y-4">
+        <div className="mt-5 space-y-5">
           {data.raw ? (
-            <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              <p className="mb-1 font-medium">El modelo no devolvió el formato esperado. Respuesta cruda:</p>
+            <div className="border-l-2 border-warn pl-3 text-sm text-ink">
+              <p className="mb-1 font-medium">El asistente no devolvió el formato esperado. Esto fue lo que respondió:</p>
               <p className="whitespace-pre-wrap">{data.raw}</p>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              <InsightList title="Hallazgos" items={data.findings} marker="number" />
-              <InsightList title="Acciones recomendadas" items={data.actions} marker="arrow" />
+            <div className="grid gap-8 md:grid-cols-[3fr_2fr]">
+              <InsightList title="Lo que encontró" items={data.findings} />
+              <InsightList title="Qué haría" items={data.actions} />
             </div>
           )}
-          <div className="space-y-2 border-t border-stone-100 pt-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-1.5 border-t border-dashed border-rule pt-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <VerificationBadge verification={data.verification} />
               <ModelTag model={data.model} fallback={data.fallback_used} />
             </div>
@@ -62,19 +62,17 @@ export default function InsightsPanel() {
   )
 }
 
-function InsightList({ title, items, marker }) {
+function InsightList({ title, items }) {
   return (
     <div>
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">{title}</h3>
-      <ol className="space-y-2">
+      <h3 className="mb-3 text-[15px] font-semibold text-ink">{title}</h3>
+      <ol className="space-y-3">
         {items.map((it, i) => (
-          <li key={i} className="flex gap-2 text-sm">
-            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-dark">
-              {marker === 'number' ? i + 1 : '→'}
-            </span>
+          <li key={i} className="grid grid-cols-[2rem_1fr] text-sm">
+            <span className="tabular text-xs leading-6 text-accent-dark">{String(i + 1).padStart(2, '0')}</span>
             <div>
-              <div className="font-medium text-stone-900">{it.title}</div>
-              <div className="text-stone-600">{it.detail}</div>
+              <div className="font-medium text-ink">{it.title}</div>
+              <div className="mt-0.5 leading-relaxed text-ink-2">{it.detail}</div>
             </div>
           </li>
         ))}

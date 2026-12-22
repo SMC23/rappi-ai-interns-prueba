@@ -3,10 +3,10 @@ export default function ModelTag({ model, fallback }) {
   if (!model) return null
   return (
     <span
-      className={`font-mono text-[11px] ${fallback ? 'text-amber-700' : 'text-stone-400'}`}
-      title={fallback ? 'El modelo principal estaba saturado; respondió el modelo de respaldo' : 'Modelo que respondió'}
+      className={`tabular text-[11px] ${fallback ? 'text-warn' : 'text-ink-2'}`}
+      title={fallback ? 'El modelo principal estaba saturado; respondió el de respaldo' : 'Modelo que respondió'}
     >
-      {model}{fallback ? ' (respaldo)' : ''}
+      {fallback ? `respondió el respaldo, ${model}` : model}
     </span>
   )
 }

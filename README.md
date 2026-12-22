@@ -1,20 +1,41 @@
 # Monitor de disponibilidad de tiendas
 
-Dashboard y asistente conversacional sobre la disponibilidad de tiendas en Rappi
-(métrica `synthetic_monitoring_visible_stores`, una medición cada 10 segundos, del 1 al 11 de febrero de 2026).
+**Demo:** https://rappi-ai-interns-prueba.vercel.app
 
-El equipo de operaciones puede ver de un vistazo cómo se comporta la disponibilidad, detectar caídas y
-hacer preguntas en lenguaje natural sin saber programar. **El asistente no calcula ni inventa cifras:**
-Gemini decide qué herramienta usar, pandas hace el cálculo, y cada respuesta muestra qué herramientas se
-usaron y si sus cifras quedaron verificadas.
+Dashboard y asistente conversacional que muestran cómo se comporta la visibilidad de las tiendas
+(una medición cada 10 s, del 1 al 11 de febrero de 2026), detectan caídas y huecos de monitoreo, y
+responden preguntas en español con cifras calculadas por pandas, nunca por el modelo.
 
-> Demo desplegada: _pendiente_ · Especificación completa: [SPEC.md](SPEC.md) · Uso de IA: [AI_LOG.md](AI_LOG.md)
+> Datos proporcionados por Rappi para esta prueba técnica.
+
+## Hallazgos clave
+
+- **0 caídas intradía.** Los 13 eventos en 0 o con bajas de más del 50 % ocurren solo en el corte nocturno
+  de datos (00:06–06:11) y en el arranque de la mañana: son contexto, no incidentes
+  ([SPEC.md §5](SPEC.md#5-definiciones-supuestos)).
+- **7 huecos de monitoreo intradía.** El mayor dura **59 min 40 s, el 8 de febrero a las 19:00**, en pleno horario de alta demanda.
+- **El 11 de febrero es un día parcial** (datos hasta las 15:00): se marca en las gráficas y se excluye de las comparaciones entre días.
+- **El pico de disponibilidad llega hacia las 17:00.**
+
+## Cómo usé la IA
+
+- **Claude Code para construir**, guiado por dos documentos: [SPEC.md](SPEC.md) es la especificación
+  (problema, usuario, datos, preguntas, definición de caída y criterios de aceptación) y
+  [CLAUDE.md](CLAUDE.md) es el contexto con las reglas del proyecto (el modelo nunca calcula cifras, la API
+  key solo vive en el backend, no se ejecuta código generado y todo cambio sigue SPEC.md). Las decisiones
+  están registradas en [AI_LOG.md](AI_LOG.md).
+- **Gemini con function calling para el asistente.** Gemini solo decide qué herramienta usar (agregar,
+  agrupar, detectar caídas…); pandas hace el cálculo.
+- **Verificador de cifras.** Cada número de la respuesta debe aparecer en el resultado de alguna
+  herramienta; si no, la interfaz lo marca como "no verificado".
+- **Evaluación 5/5.** `scripts/eval_chat.py` hace 5 preguntas al asistente y compara cada respuesta con el
+  valor calculado directamente con pandas.
 
 ## Qué muestra
 
 **Dashboard**
 - KPIs: tiendas visibles (promedio, máximo, mínimo), caídas intradía, huecos de monitoreo intradía y día con más caídas.
-- Serie de tiempo por hora, promedio por día, patrón promedio por hora del día (0–23) y tabla de eventos de caída.
+- Pulso de 11 días (mapa de calor día × hora), promedio por día, patrón promedio por hora del día (0–23) y tabla de eventos de caída.
 - Botón **"Generar insights"**: el agente explora los datos y propone 3 hallazgos con cifras y 2 acciones.
 
 **Asistente**
@@ -22,7 +43,7 @@ usaron y si sus cifras quedaron verificadas.
 - Debajo de cada respuesta: insignias con las herramientas usadas (al hacer clic se ven los argumentos y el resultado crudo de pandas), indicador **✓ Cifras verificadas / ⚠ no verificadas / Sin cifras** y el modelo que respondió.
 - Se mantiene en su función: ante saludos o preguntas ajenas a los datos, redirige a preguntas que sí puede responder.
 
-## Hallazgos principales
+## Hallazgos en detalle
 
 | | |
 |---|---|
@@ -125,10 +146,13 @@ backend\.venv\Scripts\python scripts\eval_chat.py             # con el backend c
 - **`eval_chat.py`**: hace 5 preguntas al chatbot. La respuesta correcta de cada una se calcula
   directamente con `analytics.py` (nunca con el agente) y se comprueba que aparezca en la respuesta.
 
-## Limitaciones y siguientes pasos
+## Limitaciones
 
-- Validar con el equipo si los ceros del arranque (06:11) y los huecos intradía son incidentes reales o fallas del monitoreo.
-- El CSV solo trae el total de tiendas visibles: no permite analizar por tienda, ciudad o vertical.
-- Pendiente: filtro por rango de fechas.
-- El verificador comprueba que las cifras existan en los resultados de las herramientas, no que estén bien interpretadas.
-  Por eso se complementa con `eval_chat.py`.
+- **El verificador valida cifras, no la interpretación.** Comprueba que cada número venga de una
+  herramienta, pero el modelo puede razonar mal sobre números correctos; los insights automáticos deben
+  revisarse antes de usarse para decidir.
+- **Nivel gratuito de Gemini.** Puede haber latencia y saturación (errores 503/429). Se mitiga con
+  reintentos (1 s, 2 s, 4 s) y un modelo de respaldo; si todo falla, el usuario ve un mensaje claro.
+- **Datos agregados.** El CSV solo trae el total de tiendas visibles: no hay detalle por tienda, ciudad ni vertical.
+- Falta validar con el equipo si los ceros del arranque (06:11) y los huecos intradía son incidentes reales
+  o fallas del monitoreo.
