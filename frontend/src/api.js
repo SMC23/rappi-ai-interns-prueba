@@ -1,14 +1,18 @@
 // Cliente de la API. Todos los errores salen como Error con un mensaje legible.
 
+// Producción (Vercel): VITE_API_URL = URL del backend en Railway, ej. https://mi-api.up.railway.app
+// Local: vacía -> rutas relativas /api, que el proxy de Vite redirige a 127.0.0.1:8000
+const API_BASE = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+
 async function request(path, options = {}) {
   let res
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`${API_BASE}/api${path}`, {
       headers: { 'Content-Type': 'application/json' },
       ...options,
     })
   } catch {
-    throw new Error('No se pudo conectar con el backend. ¿Está corriendo en http://localhost:8000?')
+    throw new Error('No se pudo conectar con el backend. Intenta de nuevo en unos segundos.')
   }
   if (!res.ok) {
     let detail = 'Ocurrió un error inesperado. Intenta de nuevo.'

@@ -4,6 +4,11 @@ __pycache__/
 .venv/
 backend/.env
 
+# Variables de entorno (nunca a git); los .env.example sí
+.env
+.env.*
+!.env.example
+
 # Node
 node_modules/
 dist/
