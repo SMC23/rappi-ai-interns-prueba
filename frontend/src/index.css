@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@theme {
+  --color-accent: #ea580c;        /* naranja: marcas de gráficos y acciones */
+  --color-accent-soft: #fff1e8;
+  --color-accent-dark: #c2410c;
+  --color-grid: #e7e7e7;
+  --color-axis: #c2c2c2;
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+/* números alineados en tablas y KPIs */
+.tabular { font-variant-numeric: tabular-nums; }

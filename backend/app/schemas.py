@@ -24,6 +24,7 @@ class ToolCall(BaseModel):
 class Verification(BaseModel):
     """Cifras de la respuesta que no aparecen en ningún resultado de herramienta."""
     verified: bool
+    numbers_checked: int = 0  # 0 = la respuesta no tiene cifras
     unverified_numbers: list[str]
 
 

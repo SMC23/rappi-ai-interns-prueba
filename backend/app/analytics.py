@@ -364,15 +364,16 @@ def build_charts(df: pd.DataFrame) -> list[dict]:
     if dates:
         span = (df[dates[0]].max() - df[dates[0]].min()).days
         freq = "day" if span <= 62 else "week" if span <= 180 else "month"
+        freq_es = {"day": "día", "week": "semana", "month": "mes"}[freq]
         ts = time_series(df, dates[0], freq=freq)
         charts.append({
-            "id": "ts_count", "title": f"Registros por {freq}", "type": "line",
+            "id": "ts_count", "title": f"Registros por {freq_es}", "type": "line",
             "x_key": "period", "series": [{"key": "value", "label": "Registros"}], "data": ts["series"],
         })
         if metrics:
             ts2 = time_series(df, dates[0], metrics[0], "sum", freq=freq)
             charts.append({
-                "id": "ts_metric", "title": f"{metrics[0]} (suma) por {freq}", "type": "line",
+                "id": "ts_metric", "title": f"{metrics[0]} (suma) por {freq_es}", "type": "line",
                 "x_key": "period", "series": [{"key": "value", "label": metrics[0]}], "data": ts2["series"],
             })
     for c in cats[:2]:

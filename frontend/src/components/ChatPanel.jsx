@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import ToolCallBadges from './ToolCallBadge'
+import VerificationBadge from './VerificationBadge'
+
+// MAÑANA: cambiar por 3 preguntas del caso real.
+const SUGGESTIONS = [
+  '¿Qué ciudad tiene el mayor tiempo de entrega promedio y cuánto más que Medellín?',
+  '¿Cuál es la tasa de cancelación por método de pago?',
+  '¿Cómo evolucionaron los descuentos mes a mes?',
+]
+
+export default function ChatPanel() {
+  const [messages, setMessages] = useState([]) // {role, content, tool_calls?, verification?, error?}
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const bottomRef = useRef(null)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [messages, loading])
+
+  async function send(text) {
+    const question = text.trim()
+    if (!question || loading) return
+    const history = messages
+      .filter((m) => !m.error)
+      .slice(-10)
+      .map(({ role, content }) => ({ role, content }))
+    setMessages((m) => [...m, { role: 'user', content: question }])
+    setInput('')
+    setLoading(true)
+    try {
+      const res = await api.chat(question, history)
+      setMessages((m) => [...m, {
+        role: 'assistant', content: res.answer, tool_calls: res.tool_calls, verification: res.verification,
+      }])
+    } catch (e) {
+      setMessages((m) => [...m, { role: 'assistant', content: e.message, error: true }])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col rounded-xl border border-stone-200 bg-white">
+      <header className="flex items-center justify-between border-b border-stone-100 px-4 py-3">
+        <div>
+          <h2 className="text-sm font-semibold">Pregúntale a los datos</h2>
+          <p className="text-xs text-stone-500">Gemini elige la herramienta · pandas calcula</p>
+        </div>
+        {messages.length > 0 && (
+          <button onClick={() => setMessages([])} className="text-xs text-stone-400 hover:text-stone-700">
+            Limpiar
+          </button>
+        )}
+      </header>
+
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {messages.length === 0 && (
+          <div className="space-y-2">
+            <p className="text-xs text-stone-500">Prueba con:</p>
+            {SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                onClick={() => send(s)}
+                className="block w-full rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 hover:border-accent hover:bg-accent-soft"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {messages.map((m, i) => <Message key={i} msg={m} />)}
+
+        {loading && (
+          <div className="flex items-center gap-2 text-sm text-stone-500">
+            <span className="h-2 w-2 animate-ping rounded-full bg-accent" />
+            Consultando herramientas…
+          </div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      <form
+        onSubmit={(e) => { e.preventDefault(); send(input) }}
+        className="flex gap-2 border-t border-stone-100 p-3"
+      >
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Escribe una pregunta sobre los datos…"
+          className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-orange-100"
+          disabled={loading}
+        />
+        <button
+          type="submit"
+          disabled={loading || !input.trim()}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-dark disabled:opacity-50"
+        >
+          Enviar
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function Message({ msg }) {
+  if (msg.role === 'user') {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-stone-900 px-3 py-2 text-sm text-white">{msg.content}</div>
+      </div>
+    )
+  }
+  if (msg.error) {
+    return (
+      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <span className="font-medium">Error:</span> {msg.content}
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-2">
+      <div className="max-w-[95%] rounded-2xl rounded-bl-sm bg-stone-100 px-3 py-2 text-sm text-stone-800">
+        <SimpleMarkdown text={msg.content} />
+      </div>
+      <VerificationBadge verification={msg.verification} />
+      <ToolCallBadges calls={msg.tool_calls} />
+    </div>
+  )
+}
+
+// Markdown mínimo: párrafos, viñetas (- / * / 1.) y **negritas**. Suficiente para respuestas cortas.
+function SimpleMarkdown({ text }) {
+  const blocks = []
+  let list = null
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    const item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)/)
+    if (item) {
+      if (!list) blocks.push((list = { type: 'list', items: [] }))
+      list.items.push(item[1])
+    } else {
+      list = null
+      if (line) blocks.push({ type: 'p', text: line.replace(/^#+\s*/, '') })
+    }
+  }
+  return (
+    <div className="space-y-1.5">
+      {blocks.map((b, i) =>
+        b.type === 'list' ? (
+          <ul key={i} className="list-disc space-y-0.5 pl-5">
+            {b.items.map((t, j) => <li key={j}><Inline text={t} /></li>)}
+          </ul>
+        ) : (
+          <p key={i}><Inline text={b.text} /></p>
+        ),
+      )}
+    </div>
+  )
+}
+
+function Inline({ text }) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**')
+      ? <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong>
+      : <span key={i}>{part}</span>,
+  )
+}
